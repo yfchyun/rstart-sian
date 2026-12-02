@@ -1,7 +1,7 @@
-[교회 주보 제작 엔진 v3.7] 실행 시 각 파일 경계를 복원. 실제 승인 이미지 별도 첨부.
+[교회 주보 제작 엔진 v3.8] 실행 시 각 파일 경계를 복원. 실제 승인 이미지 별도 첨부.
 === FILE: build.py ===
-"""Church bulletin engine v3.7. Build editable HTML and optional PDF. Usage: python build.py content.json output_prefix.
-v3.7: palette auto-selected from service_date (season / approved liturgical), page background = palette page colour, order header row."""
+"""Church bulletin engine v3.8. Build editable HTML and optional PDF. Usage: python build.py content.json output_prefix.
+v3.8: panel map with 수요예배/구역나눔지/예배안내 묶음 상자. v3.7: palette auto-selected from service_date (season / approved liturgical), page background = palette page colour, order header row."""
 import os, argparse,base64,json,mimetypes,re,shutil,subprocess,sys
 from pathlib import Path
 from jinja2 import Environment,FileSystemLoader,select_autoescape
@@ -88,6 +88,27 @@ def clean(v):
  if isinstance(v,dict):return {k:clean(x) for k,x in v.items()}
  return v
 d=clean(d);d.pop('logo_svg',None)
+# v3.8 modules: 수요예배 (fixed order, weekly fields), 구역나눔지, 예배안내 묶음
+w=d.get('wed') or {}
+if w:
+ w.setdefault('name','수요예배');w.setdefault('time','');w.setdefault('leader','')
+ need=('hymn1','prayer','ref','title','preacher','hymn2');missing=[k for k in need if not w.get(k)]
+ if not w.get('rows'):
+  q=lambda k:w.get(k) or '[확인 필요]'
+  w['rows']=[{'k':'묵도','c':'','p':'다같이'},{'k':'찬송','c':q('hymn1'),'p':'다같이'},{'k':'기도','c':'','p':q('prayer')},{'k':'성경봉독','c':q('ref'),'p':w.get('reader') or '인도자'},{'k':'설교','c':q('title'),'p':q('preacher')},{'k':'찬송','c':q('hymn2'),'p':'다같이'},{'k':'축도','c':'','p':w.get('benediction') or q('preacher')}]
+ if missing:print('NOTICE: 수요예배 weekly fields missing (draft shows [확인 필요]):',', '.join(missing))
+else:print('NOTICE: 수요예배(wed) not provided; module omitted - confirm weekly.')
+d['wed']=w
+c=d.get('cell') or {}
+if c:
+ c.setdefault('title','구역나눔지');c.setdefault('questions',[]);big=layout in ('B','C','F')
+ c['lines']=max(1,min(4,int(c.get('lines',3 if big else 2))));c['memo_lines']=max(0,min(8,int(c.get('memo_lines',5 if big else 0))))
+ if not (d['sermon'].get('summary') or c.get('summary')):print('NOTICE: 구역나눔지 needs the real sermon text/summary; do not invent.')
+ if len(c['questions'])!=3:print('NOTICE: 구역나눔지 expects 3 questions; got',len(c['questions']))
+ if not c.get('approved'):print('NOTICE: 구역나눔지 questions are a draft - pastor approval required (badge shown).')
+d['cell']=c
+d.setdefault('services',[])
+if not d['services'] and not d['worship_info']:print('NOTICE: 예배 안내(services) missing; placeholder shown.')
 
 d.setdefault('church_info',{})
 for k in ('pastor','address','phone','website'): d['church_info'].setdefault(k,'')
@@ -140,10 +161,11 @@ else:
  m['qr']=''
  print('NOTICE: YouTube URL missing; confirm omission before final approval.')
 if not m['img']:print('NOTICE: map missing; confirm omission before final approval.')
-mods={'2':['order'],'3':['sermon'],'4':['apply','next'],'5':['news'],'6':['people']}
-if layout=='A':mods={'2':['order','next'],'3':['sermon','apply'],'4':['news','people']}
+# v3.8 panel map (same content set in A/B/C): cover | 주일예배+수요예배 | 설교요약(+구역나눔지) | 구역나눔지 | 교회소식 | 다음 주 섬기는 이들 + 교회 안내 묶음 상자(예배 안내·섬기는 이들·약도·유튜브 QR)
+mods={'2':['order','wed'],'3':['sermon','apply'],'4':['cell'],'5':['news'],'6':['next','info']}
+if layout=='A':mods={'2':['order','wed'],'3':['sermon','apply','cell'],'4':['news','next','info']}
 if layout=='C':mods['5'],mods['6']=mods['6'],mods['5']
-if layout=='D':mods={'1':['order','sermon','apply']+([] if d['duplex'] else ['next','news','people']),'2':['next','news','people']}
+if layout=='D':mods={'1':['order','wed']+(['sermon'] if d['duplex'] else ['sermon','cell','news','info']),'2':['apply','cell','news','next','info']}
 d.setdefault('panel_modules',mods)
 required={'A':['2','3','4'],'B':['2','3','4','5','6'],'C':['2','3','4','5','6'],'D':['1','2'] if d['duplex'] else ['1'],'F':['2','3','4','5','6']}[layout]
 if any(k not in d['panel_modules'] for k in required):sys.exit('panel_modules missing panel')
@@ -168,6 +190,9 @@ if not pdf.exists():
  except Exception as e:print('PDF unavailable:',e)
 if pdf.exists():
  print('PDF draft:',pdf)
+ pages=len(re.findall(rb'/Type\s*/Page(?!s)',pdf.read_bytes()));expect={'A':2,'B':2,'C':2,'D':2 if d['duplex'] else 1}[layout]
+ print('PDF pages:',pages,'expected',expect)
+ if pages>expect:print('WARNING: content overflows a panel (extra PDF page). Shorten text per section 6 (지면 초과) or change format; do not shrink below 9.5pt.')
  if shutil.which('pdftoppm'):subprocess.run(['pdftoppm','-r','90','-png',str(pdf),str(out)+'_preview'],check=True)
  if shutil.which('pdfinfo'):subprocess.run(['pdfinfo',str(pdf)],check=True)
  print('Inspect all pages for overflow, fonts, fold and contrast before approval.')
@@ -175,18 +200,23 @@ else:print('HTML only: browser print, actual size 100%, CSS page size, backgroun
 
 === END FILE ===
 === FILE: bulletin-base.html ===
-<!doctype html><html lang="ko"><head><meta charset="utf-8"><title>{{ church }} {{ dept }}</title><meta name="generator" content="church-bulletin v3.7"><style>
+<!doctype html><html lang="ko"><head><meta charset="utf-8"><title>{{ church }} {{ dept }}</title><meta name="generator" content="church-bulletin v3.8"><style>
 @page {size: {{ 'A4 portrait' if layout in ['D','F'] else 'A4 landscape' }};margin:0} *{box-sizing:border-box} body{margin:0;font-family:"Pretendard","Noto Sans CJK KR","Noto Sans KR","Malgun Gothic","Apple SD Gothic Neo",sans-serif;font-size:{{ body_pt }}pt;line-height:1.45;color:#262626} .sheet{display:flex;width:{{ 210 if layout in ['D','F'] else 297 }}mm;height:{{ 297 if layout in ['D','F'] else 210 }}mm;break-after:page;page-break-after:always} .sheet:last-child{break-after:auto;page-break-after:auto} .panel{position:relative;flex:none;background:var(--page);padding:10mm 8mm;min-width:0;overflow-wrap:anywhere;display:flex;flex-direction:column;gap:4mm} .panel>section{flex:none} h2{font-size:13pt;margin:0 0 2mm;color:var(--ink);border-bottom:1.2pt solid var(--main1);border-left:1.2mm solid var(--point);padding:0 0 1mm 2mm} h3{font-size:15pt;margin:0;color:var(--ink)} p{margin:0 0 2mm;white-space:pre-line} ol{margin:0;padding-left:5mm} li{margin-bottom:2mm;white-space:pre-line} table{width:100%;border-collapse:collapse;table-layout:fixed} td{padding:1.5mm .7mm;border-bottom:.75pt solid var(--main2);vertical-align:top;overflow-wrap:anywhere} td:first-child{width:28%;font-weight:700;text-align:left} td:nth-child(2){text-align:center} td:last-child{width:28%;text-align:right} td.o-k,td.o-c,td.o-p{word-break:keep-all} td.o-k{text-align:left;color:var(--ink)} td.o-c{text-align:center} td.o-p{width:30%;text-align:right} .order-head{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:2mm;background:var(--main1);color:var(--headink);border-bottom:1mm solid var(--point);padding:2mm 2.5mm;margin-bottom:1mm} .oh-name{grid-column:2;text-align:center;font-size:14pt;font-weight:800;letter-spacing:.05em} .oh-meta{grid-column:3;text-align:right;font-size:9.5pt;line-height:1.35;white-space:pre-line} .meta{font-size:9.5pt;color:#555} .verse{padding:3mm;background:rgba(255,255,255,.55);border-left:1mm solid var(--main1)} .people{display:grid;grid-template-columns:25% 1fr;gap:1mm 2mm} .people b{color:var(--ink)} .mapimg{max-width:100%;max-height:35mm;object-fit:contain} .qr{width:25mm;height:25mm;object-fit:contain} .cover{padding:0;overflow:hidden;color:var(--coverink);background:var(--main1)} .photo,.ov,.nophoto{position:absolute;top:0;right:0;bottom:0;left:0} .photo{background-size:cover;background-position:{{ cover_photo_position or 'center' }}} .ov{background:linear-gradient(180deg,var(--ovtop),transparent 35%,rgba(0,0,0,.55) 70%,rgba(0,0,0,.75))}  .inner{position:absolute;top:0;left:0;right:0;bottom:0;display:flex;flex-direction:column;padding:10mm 8mm} .logo{display:flex;gap:2mm;align-items:center}.logoimg{max-width:25mm;max-height:15mm}.word{font-size:14pt;font-weight:800}.sub,.cv-label,.cv-season,.cv-ref,.cv-place,.cv-verse,.cv-contact,.cv-motto{font-size:10pt;margin-top:2mm;white-space:pre-line}.cv-bottom{position:absolute;bottom:12mm;left:8mm;right:8mm}.cv-title{font-size:{{ 24 if layout in ['B','C'] else 30 }}pt;font-weight:800;line-height:1.2;white-space:pre-line;margin:4mm 0}.cv-rule{width:16mm;height:1mm;background:var(--point);margin:4mm 0}.cv-date{font-weight:700}.credit{position:absolute;bottom:2mm;right:4mm;font-size:7pt}.foot{margin-top:auto;font-size:8.5pt;color:var(--ink);border-top:1.2pt solid var(--main1);padding-top:2mm}.panel{height:100%} .mono .cover,.mono .nophoto{background:white;color:#222}.mono .photo{display:block;opacity:.45}.mono .ov{background:linear-gradient(180deg,rgba(255,255,255,.65),transparent 35%,rgba(255,255,255,.95) 75%)}.mono .cover{border:1px solid #ddd} .mono h2,.mono h3,.mono .people b{color:#222}.mono .verse{background:#f4f4f4}.mono .panel{background:#fff}.mono .cover{background:#fff}.mono .order-head{background:#fff;color:#222;border-top:1px solid #555;border-bottom:1px solid #555}.mono td{border-bottom-color:#ccc}.mono h2{border-color:#555}.mono .foot{color:#555;border-color:#ccc}.mono .cv-rule{background:#555} @media screen{body{background:#ddd}.sheet{margin:8px auto;background:var(--page)}} @media print{body{background:white;-webkit-print-color-adjust:exact;print-color-adjust:exact}.sheet{margin:0}}
-.cover-date{position:absolute;top:7mm;left:8mm;right:8mm;font-size:{{ cover_date_pt }}pt}.cover-message{position:absolute;top:29%;left:8mm;right:8mm;white-space:pre-line}.cover-info{position:absolute;left:8mm;right:8mm;font-size:{{ cover_info_pt }}pt;line-height:1.4;overflow-wrap:anywhere}.cover-info.pos-bottom{bottom:9mm}.cover-info.pos-middle{bottom:25%;background:rgba(0,0,0,.35);padding:2mm}.cover-info.pos-top{top:18mm}.cover:has(.pos-top) .cover-message{top:55%}.cover:has(.pos-middle) .cover-message{top:15%}.church-name{font-size:{{ cover_church_pt }}pt;font-weight:600}.compact-cover{height:70mm!important;width:100%!important;flex:none}.compact-cover .cover-message{top:22%;left:5mm;right:48%;text-align:left!important}.compact-cover .cv-title{font-size:16pt}.compact-cover .cover-info{left:53%;right:5mm;bottom:4mm;top:auto}.compact-cover .cover-date{top:3mm}.mobile .cover{min-height:520px!important}</style></head><body class="{{ 'mono' if print_mode in ['mono','low-ink'] else '' }}" style="--main1:{{ palette.main1 }};--main2:{{ palette.main2 }};--point:{{ palette.point }};--bg:{{ palette.bg }};--ink:{{ palette.ink }};--page:{{ palette.page }};--headink:{{ palette.headink }};--coverink:{{ cover_ink }};--ovtop:{{ overlay.top }};--ovbottom:{{ overlay.bottom }}">
-{% macro orderblock() %}{% if order %}<section class="order"><div class="order-head" aria-label="예배 순서"><div class="oh-name">{{ worship_name }}</div><div class="oh-meta">{{ worship_time }}{% if worship_leader %}
-인도 {{ worship_leader }}{% endif %}</div></div><table>{% for o in order %}<tr><td class="o-k">{{ o.k }}</td><td class="o-c">{{ o.c }}</td><td class="o-p">{{ o.p }}</td></tr>{% endfor %}</table>{% if order_note %}<p class="meta">{{ order_note }}</p>{% endif %}</section>{% endif %}{% if verse.text %}<section class="verse"><h2>오늘의 말씀</h2><p>{{ verse.text }}</p><p class="meta">{{ verse.ref }}</p></section>{% endif %}{% endmacro %}
-{% macro nextblock() %}{% if next.rows %}<section><h2>다음 주 섬기는 이들</h2><p class="meta">{{ next.label }}</p><table>{% for o in next.rows %}<tr><td>{{ o.k }}</td><td></td><td>{{ o.p }}</td></tr>{% endfor %}</table></section>{% endif %}{% endmacro %}
+.cover-date{position:absolute;top:7mm;left:8mm;right:8mm;font-size:{{ cover_date_pt }}pt}.cover-message{position:absolute;top:29%;left:8mm;right:8mm;white-space:pre-line}.cover-info{position:absolute;left:8mm;right:8mm;font-size:{{ cover_info_pt }}pt;line-height:1.4;overflow-wrap:anywhere}.cover-info.pos-bottom{bottom:9mm}.cover-info.pos-middle{bottom:25%;background:rgba(0,0,0,.35);padding:2mm}.cover-info.pos-top{top:18mm}.cover:has(.pos-top) .cover-message{top:55%}.cover:has(.pos-middle) .cover-message{top:15%}.church-name{font-size:{{ cover_church_pt }}pt;font-weight:600}.compact-cover{height:70mm!important;width:100%!important;flex:none}.compact-cover .cover-message{top:22%;left:5mm;right:48%;text-align:left!important}.compact-cover .cv-title{font-size:16pt}.compact-cover .cover-info{left:53%;right:5mm;bottom:4mm;top:auto}.compact-cover .cover-date{top:3mm}.mobile .cover{min-height:520px!important}.panel[data-panel="2"] .wed{margin-top:auto}.wed ~ .foot,.info ~ .foot{margin-top:3mm}.info{margin-top:auto;border:1.2pt solid var(--main1);padding:3mm;background:rgba(255,255,255,.5)}.info h2{margin-bottom:2mm}.info-grid{display:grid;grid-template-columns:1fr 48mm;gap:3mm;align-items:start}.info-media{display:flex;flex-direction:column;align-items:center;gap:2mm}.narrow .info-grid{grid-template-columns:1fr}.narrow .info-media{flex-direction:row;align-items:flex-start;justify-content:space-between}.narrow .mapimg,.narrow .map-ph{max-width:52mm}.svc th{background:var(--main1);color:var(--headink);font-size:9.5pt;padding:1.2mm .7mm}.svc th.o-k{text-align:left}.svc th.o-c{text-align:center}.svc th.o-p{text-align:right}.svc td{font-size:9.5pt;padding:1.1mm .7mm}.svc td.o-k{width:40%}.svc td.o-p{width:22%}.svc-people{font-size:9.5pt;margin:1.5mm 0 1mm}.svc-people b{color:var(--ink)}.ph{border:1pt dashed var(--main1);color:var(--ink);font-weight:700;text-align:center;padding:4mm 2mm;font-size:9.5pt}.map-ph{width:46mm;height:30mm;display:flex;align-items:center;justify-content:center}.qr-ph{width:25mm;height:25mm;display:flex;align-items:center;justify-content:center;padding:1mm}.mapimg{display:block;width:100%;max-width:48mm}.qrbox{text-align:center}.qrbox .meta{margin:1mm 0 0}.cell-sum{font-size:10pt}.cell-q{padding-left:5mm}.cell-q li{margin-bottom:1.5mm}.wline{display:block;height:6mm;border-bottom:.7pt dashed var(--ink);opacity:.55}.cell-ap{margin-top:1.5mm}.cell-ap b{color:var(--ink)}.badge{font-size:8.5pt;font-weight:700;color:#8A1C1C;border:1pt solid #8A1C1C;padding:0 1.5mm;vertical-align:middle}.mono .info{background:#fff;border-color:#555}.mono .svc th{background:#fff;color:#222;border-bottom:1px solid #555}.otable td{padding:.9mm .7mm;line-height:1.3}.order-head{padding:1.4mm 2.5mm}.oh-name{font-size:13pt}.oh-meta{font-size:9.5pt;line-height:1.25}.lay-A .info-grid{grid-template-columns:1fr 30mm 25mm}.lay-A .info-media{display:contents}.lay-A .mapimg,.lay-A .map-ph{width:30mm;max-width:30mm;height:auto}.lay-A .map-ph{height:26mm}.lay-D .panel:not(.cover){display:block;column-count:2;column-gap:8mm}.lay-D .panel>section,.lay-D .panel>.foot{break-inside:avoid}.lay-D .compact-cover,.lay-D .foot{column-span:all}.lay-D .panel>section{margin-bottom:4mm}.lay-D .info{margin-top:0}.lay-D .info-grid{grid-template-columns:1fr}.lay-D .info-media{flex-direction:row;align-items:flex-start;justify-content:space-between}.lay-D .mapimg,.lay-D .map-ph{max-width:52mm}.lay-A .panel[data-panel="4"]{gap:2.5mm}.lay-A .panel[data-panel="4"] li{margin-bottom:1mm;line-height:1.35}.lay-A .panel[data-panel="4"] h2{margin-bottom:1.5mm}.lay-A .info{padding:2.5mm}.lay-A .svc td{line-height:1.25}.info-foot{word-break:keep-all;margin-top:1.5mm}.info-foot p{margin:0 0 .8mm}</style></head><body class="lay-{{ layout }} {{ 'mono' if print_mode in ['mono','low-ink'] else '' }}" style="--main1:{{ palette.main1 }};--main2:{{ palette.main2 }};--point:{{ palette.point }};--bg:{{ palette.bg }};--ink:{{ palette.ink }};--page:{{ palette.page }};--headink:{{ palette.headink }};--coverink:{{ cover_ink }};--ovtop:{{ overlay.top }};--ovbottom:{{ overlay.bottom }}">
+{% macro whead(name,time,leader) %}<div class="order-head" aria-label="예배 순서"><div class="oh-name">{{ name }}</div><div class="oh-meta">{{ time }}{% if leader %}
+인도 {{ leader }}{% endif %}</div></div>{% endmacro %}
+{% macro rowsblock(rows) %}<table class="otable">{% for o in rows %}<tr><td class="o-k">{{ o.k }}</td><td class="o-c">{{ o.c }}</td><td class="o-p">{{ o.p }}</td></tr>{% endfor %}</table>{% endmacro %}
+{% macro orderblock() %}{% if order %}<section class="order">{{ whead(worship_name,worship_time,worship_leader) }}{{ rowsblock(order) }}{% if order_note %}<p class="meta">{{ order_note }}</p>{% endif %}</section>{% endif %}{% if verse.text %}<section class="verse"><h2>오늘의 말씀</h2><p>{{ verse.text }}</p><p class="meta">{{ verse.ref }}</p></section>{% endif %}{% endmacro %}
+{% macro wedblock() %}{% if wed and wed.rows %}<section class="order wed">{{ whead(wed.name,wed.time,wed.leader) }}{{ rowsblock(wed.rows) }}</section>{% endif %}{% endmacro %}
+{% macro nextblock() %}{% if next.rows %}<section><h2>다음 주 섬기는 이들</h2><p class="meta">{{ next.label }}</p><table class="otable">{% for o in next.rows %}<tr><td>{{ o.k }}</td><td></td><td>{{ o.p }}</td></tr>{% endfor %}</table></section>{% endif %}{% endmacro %}
 {% macro sermonblock() %}<section><h2>이주의 말씀</h2><h3>{{ sermon.title }}</h3><p class="meta">{{ sermon.ref }}{% if sermon.preacher %} · {{ sermon.preacher }}{% endif %}</p>{% if sermon.summary %}<p>{{ sermon.summary }}</p>{% endif %}</section>{% endmacro %}
 {% macro applyblock() %}{% if questions %}<section><h2>생각해 보기</h2><ol>{% for q in questions %}<li>{{ q }}</li>{% endfor %}</ol></section>{% endif %}{% if prayer %}<section><h2>함께 드리는 기도</h2><p>{{ prayer }}</p></section>{% endif %}{% endmacro %}
 {% macro newsblock() %}{% if news %}<section><h2>교회 소식</h2><ol>{% for n in news %}<li>{{ n }}</li>{% endfor %}</ol></section>{% endif %}{% for c in info_cards %}<section><h2>{{ c.title }}</h2><p>{{ c.body }}</p></section>{% endfor %}{% endmacro %}
-{% macro peopleblock() %}{% for label,rows in [('섬기는 이들',people),('예배 안내',worship_info)] %}{% if rows %}<section><h2>{{ label }}</h2><div class="people">{% for o in rows %}<b>{{ o.role }}</b><span>{{ o.names }}</span>{% endfor %}</div></section>{% endif %}{% endfor %}{% if map.img or map.qr or map.note %}<section><h2>오시는 길 및 연결 안내</h2>{% if map.img %}<img class="mapimg" src="{{ map.img }}" alt="약도">{% endif %}{% if map.qr %}<a href="{{ map.youtube_url }}"><img class="qr" src="{{ map.qr }}" alt="교회 유튜브 채널 QR"></a><p class="meta"><a href="{{ map.youtube_url }}">{{ map.qr_label }}</a></p>{% endif %}<p class="meta">{{ map.note }}</p></section>{% endif %}{% endmacro %}
+{% macro peopleblock() %}{% if people %}<section><h2>섬기는 이들</h2><div class="people">{% for o in people %}<b>{{ o.role }}</b><span>{{ o.names }}</span>{% endfor %}</div></section>{% endif %}{% endmacro %}
+{% macro infoblock() %}<section class="info"><h2>예배 안내 · 오시는 길</h2><div class="info-grid"><div class="info-svc">{% if services %}<table class="svc"><thead><tr><th class="o-k">예배</th><th class="o-c">시간</th><th class="o-p">장소</th></tr></thead><tbody>{% for s in services %}<tr><td class="o-k">{{ s.name }}</td><td class="o-c">{{ s.time }}</td><td class="o-p">{{ s.place }}</td></tr>{% endfor %}</tbody></table>{% elif worship_info %}<div class="people">{% for o in worship_info %}<b>{{ o.role }}</b><span>{{ o.names }}</span>{% endfor %}</div>{% else %}<p class="ph">[예배 안내 확인 필요]</p>{% endif %}</div><div class="info-media">{% if map.img %}<img class="mapimg" src="{{ map.img }}" alt="약도">{% else %}<div class="ph map-ph">[약도 확인 필요]</div>{% endif %}{% if map.qr %}<div class="qrbox"><a href="{{ map.youtube_url }}"><img class="qr" src="{{ map.qr }}" alt="교회 유튜브 채널 QR"></a><p class="meta"><a href="{{ map.youtube_url }}">{{ map.qr_label }}</a></p></div>{% elif not map.youtube_omit %}<div class="ph qr-ph">[유튜브 주소 확인 필요]</div>{% endif %}</div></div><div class="info-foot">{% if people %}<p class="svc-people"><b>섬기는 이들</b> {% for o in people %}{{ o.role }} {{ o.names }}{% if not loop.last %} · {% endif %}{% endfor %}</p>{% endif %}{% if church_info.address %}<p class="meta">{{ church_info.address }}{% if church_info.phone %} · {{ church_info.phone }}{% endif %}</p>{% endif %}{% if map.note %}<p class="meta">{{ map.note }}</p>{% endif %}</div></section>{% endmacro %}
+{% macro cellblock() %}{% if cell %}<section class="cell"><h2>{{ cell.title }}{% if not cell.approved %} <span class="badge">초안 · 목회자 승인 필요</span>{% endif %}</h2>{% if cell.summary %}<p class="cell-sum">{{ cell.summary }}</p>{% endif %}<ol class="cell-q">{% for q in cell.questions %}<li>{{ q }}{% for n in range(cell.lines) %}<span class="wline"></span>{% endfor %}</li>{% endfor %}</ol><div class="cell-ap"><b>적용</b> {{ cell.apply or "" }}<span class="wline"></span></div><div class="cell-ap"><b>기도제목</b> {{ cell.prayer or "" }}<span class="wline"></span></div>{% if cell.memo_lines %}<div class="cell-ap"><b>나눔 메모</b>{% for n in range(cell.memo_lines) %}<span class="wline"></span>{% endfor %}</div>{% endif %}</section>{% endif %}{% endmacro %}
 {% macro customblock(id) %}{% for c in custom_sections.get(id,[]) %}<section><h2>{{ c.title }}</h2><p>{{ c.body }}</p></section>{% endfor %}{% endmacro %}
-{% macro panel(id,width) %}<div class="panel" style="width:{{ width }}mm" data-panel="{{ id }}">{% if layout=='D' and id=='1' %}{{ coverpanel(194,true) }}{% endif %}{% for module in panel_modules[id] %}{% if module=='order' %}{{ orderblock() }}{% elif module=='next' %}{{ nextblock() }}{% elif module=='sermon' %}{{ sermonblock() }}{% elif module=='apply' %}{{ applyblock() }}{% elif module=='news' %}{{ newsblock() }}{% elif module=='people' %}{{ peopleblock() }}{% endif %}{% endfor %}{{ customblock(id) }}<div class="foot">{{ church }} · {{ date_short }} · {{ id }}</div></div>{% endmacro %}
+{% macro panel(id,width) %}<div class="panel{% if width < 120 %} narrow{% endif %}" style="width:{{ width }}mm" data-panel="{{ id }}">{% if layout=='D' and id=='1' %}{{ coverpanel(194,true) }}{% endif %}{% for module in panel_modules[id] %}{% if module=='order' %}{{ orderblock() }}{% elif module=='next' %}{{ nextblock() }}{% elif module=='sermon' %}{{ sermonblock() }}{% elif module=='apply' %}{{ applyblock() }}{% elif module=='news' %}{{ newsblock() }}{% elif module=='people' %}{{ peopleblock() }}{% elif module=='wed' %}{{ wedblock() }}{% elif module=='cell' %}{{ cellblock() }}{% elif module=='info' %}{{ infoblock() }}{% endif %}{% endfor %}{{ customblock(id) }}<div class="foot">{{ church }} · {{ date_short }} · {{ id }}</div></div>{% endmacro %}
 {% macro coverpanel(width, compact=false) %}<div class="panel cover{% if compact %} compact-cover{% endif %}" style="width:{{ width }}mm" data-panel="1"><div class="photo" style="background-image:url('{{ cover_photo }}')"></div><div class="ov"></div><div class="cover-date" style="text-align:{{ cover_date_align }}">{{ date_short or date_long }}</div><div class="cover-message" style="text-align:{{ cover_message_align }}">{% if cover.headline %}<div class="cv-title">{{ cover.headline }}</div>{% endif %}{% if cover.sub %}<div>{{ cover.sub }}</div>{% endif %}{% for v in cover.verses %}<div class="cv-verse">{{ v.text }} ({{ v.ref }})</div>{% endfor %}</div><div class="cover-info pos-{{ cover_info_position }}" style="text-align:{{ cover_info_align }}">{% if logo_image %}<img class="logoimg" src="{{ logo_image }}" alt="교회 로고">{% endif %}<div class="church-name">{{ church }}</div>{% if dept_short %}<div>{{ dept_short }}</div>{% endif %}{% if church_info.pastor %}<div>담임목사 {{ church_info.pastor }}</div>{% endif %}{% if church_info.address %}<div>{{ church_info.address }}</div>{% endif %}{% if church_info.phone %}<div>{{ church_info.phone }}</div>{% endif %}{% if church_info.website %}<div>{{ church_info.website }}</div>{% endif %}</div>{% if cover_credit %}<div class="credit">{{ cover_credit }}</div>{% endif %}</div>{% endmacro %}
 {% if layout=='A' %}<div class="sheet">{{ panel('4',148.5) }}{{ coverpanel(148.5) }}</div><div class="sheet">{{ panel('2',148.5) }}{{ panel('3',148.5) }}</div>{% elif layout in ['B','C'] %}<div class="sheet">{{ panel('5',97 if layout=='B' else 99) }}{{ panel('6',100 if layout=='B' else 99) }}{{ coverpanel(100 if layout=='B' else 99) }}</div><div class="sheet">{{ panel('2',100 if layout=='B' else 99) }}{{ panel('3',100 if layout=='B' else 99) }}{{ panel('4',97 if layout=='B' else 99) }}</div>{% elif layout=='D' %}<div class="sheet">{{ panel('1',210) }}</div>{% if duplex %}<div class="sheet">{{ panel('2',210) }}</div>{% endif %}{% else %}<div class="mobile">{{ coverpanel(99) }}{% for id in ['2','3','4','5','6'] %}{{ panel(id,99) }}{% endfor %}</div><style>.mobile{max-width:480px;margin:auto;background:var(--page)}.mobile .panel{width:100%!important;height:auto;min-height:0;padding:20px}.mobile .cover{min-height:440px}.mobile .inner{min-height:400px;position:relative}.mobile .cv-bottom{position:relative;bottom:auto;left:auto;right:auto;margin-top:auto}.mobile .foot{margin-top:10px}@media print{.mobile .panel{break-inside:avoid}}</style>{% endif %}</body></html>
 
@@ -217,6 +247,17 @@ else:print('HTML only: browser print, actual size 100%, CSS page size, backgroun
   "worship_name": "주일 예배",
   "worship_time": "오전 11시",
   "worship_leader": "○○○ 목사",
+  "wed": {
+    "name": "수요예배",
+    "time": "오후 7시 30분",
+    "leader": "○○○ 목사",
+    "hymn1": "(찬송 번호)",
+    "prayer": "○○○ 집사",
+    "ref": "(성경 본문)",
+    "title": "(설교 제목)",
+    "preacher": "○○○ 목사",
+    "hymn2": "(찬송 번호)"
+  },
   "place": "교육관 2층 청소년부실",
   "cover": {
     "headline": "빛으로\n살아가는 우리",
@@ -234,6 +275,14 @@ else:print('HTML only: browser print, actual size 100%, CSS page size, backgroun
   },
   "questions": [],
   "prayer": "",
+  "cell": {
+    "title": "구역나눔지",
+    "summary": "",
+    "questions": [],
+    "apply": "",
+    "prayer": "",
+    "approved": false
+  },
   "order": [
     {
       "k": "대표기도",
@@ -317,12 +366,25 @@ else:print('HTML only: browser print, actual size 100%, CSS page size, backgroun
       "names": "교육관 2층 청소년부실"
     }
   ],
+  "services": [
+    {
+      "name": "주일 오전 예배",
+      "time": "오전 11시",
+      "place": "본당"
+    },
+    {
+      "name": "수요예배",
+      "time": "오후 7시 30분",
+      "place": "본당"
+    }
+  ],
   "map": {
     "img": "",
     "qr": "",
     "qr_label": "",
     "youtube_url": "",
-    "note": ""
+    "note": "",
+    "youtube_omit": false
   },
   "layout": "A",
   "duplex": true,
