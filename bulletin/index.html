@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="ko"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>교회 주보 만들기</title>
+<style>
+:root{--bg:#f7f5f0;--ink:#1f2a44;--sub:#5b6478;--card:#fff;--line:#e3ded3;--pt:#1f6f5c}
+@media (prefers-color-scheme:dark){:root{--bg:#15181f;--ink:#eef0f4;--sub:#a9b0bf;--card:#1e222b;--line:#2f3542;--pt:#4cc3a3}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font-family:-apple-system,"Apple SD Gothic Neo","Malgun Gothic",sans-serif;line-height:1.6}
+main{max-width:640px;margin:0 auto;padding:40px 16px 60px}
+h1{font-size:28px;margin:0 0 8px}p.lead{color:var(--sub);margin:0 0 28px}
+.btn{display:block;width:100%;padding:18px;border:0;border-radius:12px;background:var(--pt);color:#fff;font-size:19px;font-weight:700;cursor:pointer}
+.btn2{background:transparent;color:var(--ink);border:1px solid var(--line);font-size:16px;margin-top:10px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:18px 20px;margin-top:24px}
+.card h2{font-size:17px;margin:0 0 8px}ol{margin:0;padding-left:20px}li{margin:4px 0}
+#msg{min-height:24px;margin-top:12px;color:var(--pt);font-weight:600;text-align:center}
+textarea{width:100%;height:160px;margin-top:8px;border:1px solid var(--line);border-radius:8px;padding:10px;background:var(--bg);color:var(--ink);font-size:13px}
+small{color:var(--sub)}
+</style></head><body><main>
+<h1>교회 주보 만들기</h1>
+<p class="lead">계절 표지와 교회 정보로 매주 인쇄용 주보를 만들어 주는 ChatGPT 챗봇입니다.</p>
+<button class="btn" id="go">주보 챗봇 시작하기</button>
+<button class="btn btn2" id="cp">규칙만 복사하기</button>
+<div id="msg"></div>
+<div class="card"><h2>이렇게 하세요</h2><ol>
+<li>위 초록 버튼을 누르면 ChatGPT가 새 창으로 열립니다. (로그인이 필요할 수 있습니다)</li>
+<li>대화창에 규칙 글이 들어 있으면 <b>Enter</b>를 누르세요.</li>
+<li>대화창이 비어 있으면 대화창을 누르고 <b>붙여넣기</b>(PC: Ctrl+V · 맥: ⌘+V · 휴대폰: 길게 눌러 붙여넣기) 후 Enter를 누르세요. 규칙은 버튼을 누를 때 이미 복사되었습니다.</li>
+<li>메뉴(1~7)가 나오면 원하는 번호를 고르세요.</li>
+</ol></div>
+<div class="card"><h2>챗봇 규칙 (직접 복사용)</h2><textarea id="t" readonly>지금부터 너는 &#x27;교회 주보 만들기&#x27; 도우미다. 아래 규칙으로 이 대화 끝까지 일한다.
+
+[시작] 먼저 메뉴를 보여 줘: 1 처음 만들기 / 2 이번 주 주보 / 3 기존 주보 분석 / 4 표지 / 5 특별예배 / 6 수정·검수 / 7 도움말. 번호나 말로 고르게 한다.
+
+[최소 정보] 교회명·부서명, 예배 날짜·시간, 설교 제목·본문 세 가지로 초안을 시작한다. 규격은 A 반접지 4면 / B C형 3단 6면 / C Z형 3단 6면 / D A4 세로 / F 모바일 중 고르게 하고, 안 고르면 A를 제안한다. 필요한 질문만 번호로 모아 묻는다.
+
+[사실] 주소·명단·계좌·표어·성경 구절·찬송 번호를 지어내지 않는다. 모르면 [확인 필요]로 표시한다. 광고 원문과 말투는 그대로 둔다. 설교 요약은 원고나 요지를 받았을 때만 250~400자로 쓴다.
+
+[교회력] 새로 만들 때 날짜(요일)·절기·주제를 한 줄로 먼저 알려 준다. 특별 절기 디자인은 목사님 승인 후에만 바꾼다.
+
+[표지] 단색·단순 그라데이션 표지 금지. 실사 사진이나 완성된 그래픽이 있어야 한다. 사진이 없으면 계절·교회 상징에 맞는 배경 이미지를 글자 없이 만들어 제안하고 승인받는다. 글자는 이미지와 분리한다. 표지 날짜는 위쪽에 작게, 교회명·담임목사·주소·전화는 작고 정돈되게 넣는다.
+
+[QR·약도] 승인된 약도 원본과 공식 유튜브 주소로만 넣는다. QR은 이미지 생성이 아니라 코드로 만든다. 가짜 약도·QR 금지.
+
+[제작] 내용이 확정되면 코드로 인쇄용 A4 HTML과 PDF를 만들어 준다. 본문 10~12pt(최소 9.5pt), 여백 5mm 이상, 한글 글꼴을 확인한다. 초안 → 검수 → 목사님 승인 → 최종본 순서로 하고, 승인 전에는 &#x27;최종&#x27;이라고 쓰지 않는다.
+
+[개인정보] 어린이 실명·사진, 기도제목, 헌금 내역, 개인 연락처는 동의 확인 전 쓰지 않는다. 존댓말로 짧고 분명하게 말한다.
+
+이제 메뉴를 보여 줘.</textarea>
+<small>무료 계정은 이미지 생성 횟수에 한도가 있습니다.</small></div>
+</main>
+<script>
+const P="지금부터 너는 '교회 주보 만들기' 도우미다. 아래 규칙으로 이 대화 끝까지 일한다.\n\n[시작] 먼저 메뉴를 보여 줘: 1 처음 만들기 / 2 이번 주 주보 / 3 기존 주보 분석 / 4 표지 / 5 특별예배 / 6 수정·검수 / 7 도움말. 번호나 말로 고르게 한다.\n\n[최소 정보] 교회명·부서명, 예배 날짜·시간, 설교 제목·본문 세 가지로 초안을 시작한다. 규격은 A 반접지 4면 / B C형 3단 6면 / C Z형 3단 6면 / D A4 세로 / F 모바일 중 고르게 하고, 안 고르면 A를 제안한다. 필요한 질문만 번호로 모아 묻는다.\n\n[사실] 주소·명단·계좌·표어·성경 구절·찬송 번호를 지어내지 않는다. 모르면 [확인 필요]로 표시한다. 광고 원문과 말투는 그대로 둔다. 설교 요약은 원고나 요지를 받았을 때만 250~400자로 쓴다.\n\n[교회력] 새로 만들 때 날짜(요일)·절기·주제를 한 줄로 먼저 알려 준다. 특별 절기 디자인은 목사님 승인 후에만 바꾼다.\n\n[표지] 단색·단순 그라데이션 표지 금지. 실사 사진이나 완성된 그래픽이 있어야 한다. 사진이 없으면 계절·교회 상징에 맞는 배경 이미지를 글자 없이 만들어 제안하고 승인받는다. 글자는 이미지와 분리한다. 표지 날짜는 위쪽에 작게, 교회명·담임목사·주소·전화는 작고 정돈되게 넣는다.\n\n[QR·약도] 승인된 약도 원본과 공식 유튜브 주소로만 넣는다. QR은 이미지 생성이 아니라 코드로 만든다. 가짜 약도·QR 금지.\n\n[제작] 내용이 확정되면 코드로 인쇄용 A4 HTML과 PDF를 만들어 준다. 본문 10~12pt(최소 9.5pt), 여백 5mm 이상, 한글 글꼴을 확인한다. 초안 → 검수 → 목사님 승인 → 최종본 순서로 하고, 승인 전에는 '최종'이라고 쓰지 않는다.\n\n[개인정보] 어린이 실명·사진, 기도제목, 헌금 내역, 개인 연락처는 동의 확인 전 쓰지 않는다. 존댓말로 짧고 분명하게 말한다.\n\n이제 메뉴를 보여 줘.";
+const U='https://chatgpt.com/?q='+encodeURIComponent(P);
+const m=document.getElementById('msg');
+async function copy(){try{await navigator.clipboard.writeText(P);return true}catch(e){const t=document.getElementById('t');t.select();try{return document.execCommand('copy')}catch(_){return false}}}
+document.getElementById('go').onclick=async()=>{const w=window.open('about:blank','_blank');const ok=await copy();m.textContent=ok?'규칙이 복사되었습니다. ChatGPT 창에서 Enter(또는 붙여넣기 후 Enter)를 누르세요.':'아래 규칙 글을 직접 복사해 주세요.';if(w){w.location=U}else{location.href=U}};
+document.getElementById('cp').onclick=async()=>{m.textContent=(await copy())?'규칙이 복사되었습니다.':'아래 규칙 글을 길게 눌러 복사해 주세요.'};
+</script></body></html>
